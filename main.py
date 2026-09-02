@@ -1,50 +1,78 @@
+"""
+AI Desktop Assistant
+Main Entry Point
+"""
 
-
-import logging
-import os
 import sys
 import traceback
 
-
-
-os.makedirs("logs", exist_ok=True)
-os.makedirs("memory", exist_ok=True)
-
-
-# --------------------------------------------------
-# Logging
-# --------------------------------------------------
-
-logging.basicConfig(
-    filename="logs/assistant.log",
-    level=logging.DEBUG,
-    format="%(asctime)s | %(levelname)s | %(message)s"
+from config import (
+    DEBUG,
+    MEMORY_FILE,
+    MAX_MEMORY_MESSAGES,
+    OLLAMA_HOST,
+    DEFAULT_MODEL,
+    OLLAMA_TIMEOUT,
+    STT_LANGUAGE,
+    TTS_VOICE,
+    TTS_RATE
 )
 
-logger = logging.getLogger("AI_Assistant")
+from utils.logger import (
+    setup_logger,
+    get_logger
+)
+
+from ai.memory import (
+    MemoryManager
+)
+
+from ai.ollama_client import (
+    OllamaClient
+)
+
+from ai.assistant import (
+    AIAssistant
+)
+
+from speech.stt import (
+    SpeechRecognizer
+)
+
+from speech.tts import (
+    SpeechEngine
+)
 
 
-# --------------------------------------------------
-# Debug Printing
-# --------------------------------------------------
+setup_logger(
+    DEBUG
+)
 
-DEBUG = True
-
-
-def debug(msg):
-    if DEBUG:
-        print(f"[DEBUG] {msg}")
-    logger.debug(msg)
+logger = get_logger(
+    "Main"
+)
 
 
-# --------------------------------------------------
-# Global Exception Handler
-# --------------------------------------------------
+# -----------------------------------------
 
-def handle_exception(exc_type, exc_value, exc_traceback):
 
-    if issubclass(exc_type, KeyboardInterrupt):
-        sys.__excepthook__(exc_type, exc_value, exc_traceback)
+def handle_exception(
+    exc_type,
+    exc_value,
+    exc_traceback
+):
+
+    if issubclass(
+        exc_type,
+        KeyboardInterrupt
+    ):
+
+        sys.__excepthook__(
+            exc_type,
+            exc_value,
+            exc_traceback
+        )
+
         return
 
     logger.error(
@@ -57,67 +85,122 @@ def handle_exception(exc_type, exc_value, exc_traceback):
         )
     )
 
-    print("\nAn unexpected error occurred.")
-    print("See logs/assistant.log")
+    print(
+        "\nUnexpected error occurred."
+    )
 
 
-sys.excepthook = handle_exception
+sys.excepthook = (
+    handle_exception
+)
 
 
-# --------------------------------------------------
-# Splash
-# --------------------------------------------------
+# -----------------------------------------
+
 
 def splash():
 
-    print("=" * 45)
-    print("      AI Desktop Assistant")
-    print("=" * 45)
-    print("Initializing...")
+    print("=" * 50)
+
+    print(
+        "      AI DESKTOP ASSISTANT"
+    )
+
+    print("=" * 50)
+
+    print(
+        "Initializing..."
+    )
+
     print()
 
 
-# --------------------------------------------------
-# Main
-# --------------------------------------------------
+# -----------------------------------------
+
 
 def main():
 
     splash()
 
-    debug("Starting assistant...")
+    logger.info(
+        "Starting AI Assistant"
+    )
 
-    # Try importing GUI
-    try:
+    # -----------------------------
+    # Memory
+    # -----------------------------
 
-        from ui.app import AssistantGUI
+    memory = MemoryManager(
+        file_path=MEMORY_FILE,
+        max_messages=MAX_MEMORY_MESSAGES,
+        debug=DEBUG
+    )
 
-        debug("GUI module imported.")
+    # -----------------------------
+    # Ollama
+    # -----------------------------
 
-        app = AssistantGUI(debug=DEBUG)
+    ollama = OllamaClient(
+        host=OLLAMA_HOST,
+        model=DEFAULT_MODEL,
+        timeout=OLLAMA_TIMEOUT,
+        debug=DEBUG
+    )
 
-        debug("Launching GUI...")
+    # -----------------------------
+    # AI Core
+    # -----------------------------
 
-        app.run()
+    assistant = AIAssistant(
+        ollama_client=ollama,
+        memory_manager=memory,
+        debug=DEBUG
+    )
 
-    except ModuleNotFoundError:
+    # -----------------------------
+    # Speech Recognition
+    # -----------------------------
 
-        print()
-        print("ui/app.py not found yet.")
-        print("We'll create it in Message 2.")
-        print()
+    stt = SpeechRecognizer(
+        language=STT_LANGUAGE,
+        debug=DEBUG
+    )
 
-        logger.warning("GUI module missing.")
+    # -----------------------------
+    # Speech Output
+    # -----------------------------
 
-    except Exception as e:
+    tts = SpeechEngine(
+        voice=TTS_VOICE,
+        rate=TTS_RATE,
+        debug=DEBUG
+    )
 
-        logger.exception(e)
+    # -----------------------------
+    # GUI
+    # -----------------------------
 
-        print("\nApplication crashed.")
-        print(e)
+    from ui.app import (
+        AssistantGUI
+    )
+
+    app = AssistantGUI(
+        assistant=assistant,
+        stt=stt,
+        tts=tts,
+        debug=DEBUG
+    )
+
+    logger.info(
+        "Launching GUI"
+    )
+
+    app.run()
 
 
-# --------------------------------------------------
+# -----------------------------------------
+
 
 if __name__ == "__main__":
+
     main()

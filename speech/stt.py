@@ -1,16 +1,21 @@
 """
-speech/stt.py
-
 Speech-to-Text Module
 """
 
-import logging
 import speech_recognition as sr
+
+from utils.logger import get_logger
 
 
 class SpeechRecognizer:
 
-    def __init__(self, debug=False):
+    def __init__(
+        self,
+        language="en-US",
+        debug=False
+    ):
+
+        self.language = language
 
         self.debug = debug
 
@@ -22,31 +27,86 @@ class SpeechRecognizer:
 
         self.recognizer.dynamic_energy_threshold = True
 
-    # ---------------------------------------------
+        self.logger = get_logger(
+            "STT"
+        )
+
+    # -----------------------------------------
 
     def log(self, message):
 
         if self.debug:
             print(f"[STT] {message}")
 
-        logging.info(message)
+        self.logger.info(message)
 
-    # ---------------------------------------------
+    # -----------------------------------------
 
-    def listen(self, timeout=5, phrase_time_limit=15):
+    def recognize_audio(self, audio):
+
+        try:
+
+            self.log(
+                "Recognizing speech..."
+            )
+
+            text = (
+                self.recognizer
+                .recognize_google(
+                    audio,
+                    language=self.language
+                )
+            )
+
+            text = text.strip()
+
+            self.log(
+                f"Recognized: {text}"
+            )
+
+            return text
+
+        except sr.UnknownValueError:
+
+            self.log(
+                "Could not understand audio."
+            )
+
+            return None
+
+        except sr.RequestError as error:
+
+            self.logger.error(
+                "Speech API error: %s",
+                error
+            )
+
+            return None
+
+    # -----------------------------------------
+
+    def listen(
+        self,
+        timeout=5,
+        phrase_time_limit=15
+    ):
 
         try:
 
             with sr.Microphone() as source:
 
-                self.log("Adjusting for ambient noise...")
+                self.log(
+                    "Adjusting for ambient noise..."
+                )
 
                 self.recognizer.adjust_for_ambient_noise(
                     source,
                     duration=1
                 )
 
-                self.log("Listening...")
+                self.log(
+                    "Listening..."
+                )
 
                 audio = self.recognizer.listen(
                     source,
@@ -54,56 +114,31 @@ class SpeechRecognizer:
                     phrase_time_limit=phrase_time_limit
                 )
 
-                self.log("Recognizing speech...")
-
-                text = self.recognizer.recognize_google(audio)
-
-                self.log(f"Recognized: {text}")
-
-                return text
+            return self.recognize_audio(
+                audio
+            )
 
         except sr.WaitTimeoutError:
 
-            self.log("Listening timeout.")
+            self.log(
+                "Listening timeout."
+            )
 
             return None
 
-        except sr.UnknownValueError:
+        except OSError as error:
 
-            self.log("Could not understand audio.")
-
-            return None
-
-        except sr.RequestError as e:
-
-            self.log(f"Speech API Error: {e}")
+            self.logger.error(
+                "Microphone error: %s",
+                error
+            )
 
             return None
 
-        except OSError:
+        except Exception as error:
 
-            self.log("No microphone found.")
-
-            return None
-
-        except Exception as e:
-
-            self.log(str(e))
+            self.logger.exception(
+                "Unexpected STT error"
+            )
 
             return None
-        
-if __name__ == "__main__":
-
-    print("=== STT Test ===")
-
-    stt = SpeechRecognizer(debug=True)
-
-    text = stt.listen(
-        timeout=5,
-        phrase_time_limit=15
-    )
-
-    if text:
-        print(f"\nFinal result: {text}")
-    else:
-        print("\nNo speech recognized.")

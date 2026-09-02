@@ -1,144 +1,200 @@
 """
-ai/memory.py
-
 Conversation Memory Manager
 """
 
 import json
-import os
 import threading
-import logging
+from pathlib import Path
+
+from utils.logger import get_logger
 
 
 class MemoryManager:
 
     def __init__(
         self,
-        file_path="memory/history.json",
+        file_path,
         max_messages=20,
         debug=False
     ):
 
-        self.file_path = file_path
+        self.file_path = Path(file_path)
+
         self.max_messages = max_messages
+
         self.debug = debug
 
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()
 
-        os.makedirs(
-            os.path.dirname(file_path),
+        self.logger = get_logger("Memory")
+
+        self.file_path.parent.mkdir(
+            parents=True,
             exist_ok=True
         )
 
-        if not os.path.exists(file_path):
+        self._initialize_file()
 
-            with open(file_path, "w") as f:
+    # -----------------------------------------
 
-                json.dump([], f)
+    def _initialize_file(self):
 
-    # ------------------------------------------------
+        with self.lock:
 
-    def log(self, msg):
+            if not self.file_path.exists():
+
+                self._write([])
+
+    # -----------------------------------------
+
+    def log(self, message):
 
         if self.debug:
-            print(f"[MEMORY] {msg}")
+            print(f"[MEMORY] {message}")
 
-        logging.info(msg)
+        self.logger.info(message)
 
-    # ------------------------------------------------
+    # -----------------------------------------
+
+    def _read(self):
+
+        try:
+
+            with open(
+                self.file_path,
+                "r",
+                encoding="utf-8"
+            ) as file:
+
+                data = json.load(file)
+
+                if isinstance(data, list):
+                    return data
+
+                return []
+
+        except (
+            json.JSONDecodeError,
+            FileNotFoundError
+        ):
+
+            return []
+
+        except Exception as error:
+
+            self.logger.exception(
+                "Memory read error: %s",
+                error
+            )
+
+            return []
+
+    # -----------------------------------------
+
+    def _write(self, history):
+
+        history = history[-self.max_messages:]
+
+        temp_file = self.file_path.with_suffix(
+            ".tmp"
+        )
+
+        with open(
+            temp_file,
+            "w",
+            encoding="utf-8"
+        ) as file:
+
+            json.dump(
+                history,
+                file,
+                indent=2,
+                ensure_ascii=False
+            )
+
+        temp_file.replace(
+            self.file_path
+        )
+
+    # -----------------------------------------
 
     def load(self):
 
         with self.lock:
 
-            try:
+            return self._read()
 
-                with open(
-                    self.file_path,
-                    "r",
-                    encoding="utf-8"
-                ) as f:
-
-                    return json.load(f)
-
-            except Exception:
-
-                return []
-
-    # ------------------------------------------------
+    # -----------------------------------------
 
     def save(self, history):
 
         with self.lock:
 
-            history = history[-self.max_messages:]
+            self._write(history)
 
-            with open(
-                self.file_path,
-                "w",
-                encoding="utf-8"
-            ) as f:
+    # -----------------------------------------
 
-                json.dump(
-                    history,
-                    f,
-                    indent=4,
-                    ensure_ascii=False
-                )
+    def add(self, role, content):
 
-    # ------------------------------------------------
+        if role not in ("user", "assistant", "system"):
 
-    def add(self, role, message):
+            raise ValueError(
+                f"Invalid role: {role}"
+            )
 
-        history = self.load()
+        if not isinstance(content, str):
 
-        history.append({
+            raise TypeError(
+                "Message content must be a string."
+            )
 
-            "role": role,
+        content = content.strip()
 
-            "content": message
+        if not content:
+            return
 
-        })
+        with self.lock:
 
-        self.save(history)
+            history = self._read()
 
-        self.log(f"{role} message saved.")
+            history.append(
+                {
+                    "role": role,
+                    "content": content
+                }
+            )
 
-    # ------------------------------------------------
+            self._write(history)
+
+        self.log(
+            f"Saved {role} message."
+        )
+
+    # -----------------------------------------
 
     def clear(self):
 
-        self.save([])
+        with self.lock:
+
+            self._write([])
 
         self.log("Memory cleared.")
 
-    # ------------------------------------------------
+    # -----------------------------------------
 
     def get_history(self):
 
         return self.load()
 
-    # ------------------------------------------------
+    # -----------------------------------------
 
-    def build_prompt(self):
+    def get_recent(self, limit=None):
 
-        """
-        Convert history into a prompt string
-        suitable for Ollama generate().
-        """
+        with self.lock:
 
-        history = self.load()
+            history = self._read()
 
-        prompt = ""
+            if limit is None:
+                limit = self.max_messages
 
-        for item in history:
-
-            if item["role"] == "user":
-
-                prompt += f"User: {item['content']}\n"
-
-            else:
-
-                prompt += f"Assistant: {item['content']}\n"
-
-        return prompt
+            return history[-limit:]

@@ -1,19 +1,18 @@
 """
-ai/ollama_client.py
-
 Ollama API Client
 """
 
 import requests
-import logging
+
+from utils.logger import get_logger
 
 
 class OllamaClient:
 
     def __init__(
         self,
-        host="http://localhost:11434",
-        model="llama3:8b",
+        host,
+        model,
         timeout=120,
         debug=False
     ):
@@ -26,47 +25,63 @@ class OllamaClient:
 
         self.debug = debug
 
-    # -------------------------------------------------
+        self.logger = get_logger(
+            "Ollama"
+        )
+
+        self.session = requests.Session()
+
+    # -----------------------------------------
 
     def log(self, message):
 
         if self.debug:
-            print(f"[OLLAMA] {message}")
+            print(
+                f"[OLLAMA] {message}"
+            )
 
-        logging.info(message)
+        self.logger.info(message)
 
-    # -------------------------------------------------
+    # -----------------------------------------
 
     def set_model(self, model):
 
+        if not model:
+
+            raise ValueError(
+                "Model cannot be empty."
+            )
+
         self.model = model
 
-        self.log(f"Model switched to {model}")
+        self.log(
+            f"Model switched to {model}"
+        )
 
-    # -------------------------------------------------
+    # -----------------------------------------
 
     def check_connection(self):
 
         try:
 
-            response = requests.get(
+            response = self.session.get(
                 f"{self.host}/api/tags",
                 timeout=5
             )
 
-            return response.status_code == 200
+            return response.ok
 
-        except Exception:
+        except requests.RequestException:
 
             return False
 
-    # -------------------------------------------------
+    # -----------------------------------------
 
     def list_models(self):
 
         try:
 
-            response = requests.get(
+            response = self.session.get(
                 f"{self.host}/api/tags",
                 timeout=10
             )
@@ -76,67 +91,104 @@ class OllamaClient:
             data = response.json()
 
             return [
-                model["name"]
-                for model in data.get("models", [])
+                model.get("name")
+                for model in data.get(
+                    "models",
+                    []
+                )
+                if model.get("name")
             ]
 
-        except Exception as e:
+        except requests.RequestException as error:
 
-            self.log(e)
+            self.logger.error(
+                "Could not get models: %s",
+                error
+            )
 
             return []
 
-    # -------------------------------------------------
+    # -----------------------------------------
 
-    def generate(self, prompt):
+    def chat(
+        self,
+        messages,
+        model=None
+    ):
+
+        selected_model = (
+            model
+            or self.model
+        )
+
+        payload = {
+            "model": selected_model,
+            "messages": messages,
+            "stream": False
+        }
 
         try:
 
-            payload = {
+            self.log(
+                f"Sending request to "
+                f"{selected_model}"
+            )
 
-                "model": self.model,
-
-                "prompt": prompt,
-
-                "stream": False
-
-            }
-
-            self.log("Sending request...")
-
-            response = requests.post(
-
-                f"{self.host}/api/generate",
-
+            response = self.session.post(
+                f"{self.host}/api/chat",
                 json=payload,
-
                 timeout=self.timeout
-
             )
 
             response.raise_for_status()
 
-            result = response.json()
+            data = response.json()
 
-            self.log("Response received.")
-
-            return result.get("response", "").strip()
-
-        except requests.exceptions.ConnectionError:
-
-            return (
-                "Cannot connect to Ollama.\n"
-                "Is Ollama running?"
+            message = data.get(
+                "message",
+                {}
             )
 
-        except requests.exceptions.Timeout:
-
-            return (
-                "Model timeout."
+            content = message.get(
+                "content",
+                ""
             )
 
-        except Exception as e:
+            return content.strip()
 
-            self.log(e)
+        except requests.ConnectionError:
 
-            return str(e)
+            return (
+                "I cannot connect to Ollama. "
+                "Please make sure Ollama is running."
+            )
+
+        except requests.Timeout:
+
+            return (
+                "The AI model took too long "
+                "to respond."
+            )
+
+        except requests.HTTPError as error:
+
+            self.logger.exception(
+                "Ollama HTTP error: %s",
+                error
+            )
+
+            return (
+                "Ollama returned an error. "
+                "Please check whether the "
+                "selected model is installed."
+            )
+
+        except Exception as error:
+
+            self.logger.exception(
+                "Unexpected Ollama error"
+            )
+
+            return (
+                f"AI error: {error}"
+            )
