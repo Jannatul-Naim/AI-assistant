@@ -91,3 +91,19 @@ class SpeechRecognizer:
             self.log(str(e))
 
             return None
+        
+if __name__ == "__main__":
+
+    print("=== STT Test ===")
+
+    stt = SpeechRecognizer(debug=True)
+
+    text = stt.listen(
+        timeout=5,
+        phrase_time_limit=15
+    )
+
+    if text:
+        print(f"\nFinal result: {text}")
+    else:
+        print("\nNo speech recognized.")
