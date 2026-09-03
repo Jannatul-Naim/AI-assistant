@@ -277,6 +277,6 @@ This project is intended for personal and educational development.
 
 ## Author
 
-**Naim**
+**"Naim"**<-chatGPT
 
 AI / Machine Learning / Computer Science Project
