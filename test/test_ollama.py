@@ -61,6 +61,14 @@ def test_errors(server):
         client(server).chat([])
 
 
+def test_proxy_is_not_used(server, monkeypatch):
+
+    monkeypatch.setenv("http_proxy", "http://127.0.0.1:1")
+    monkeypatch.setenv("no_proxy", "localhost")
+
+    assert client(server).check_connection()
+
+
 def test_not_running():
 
     offline = OllamaClient("http://127.0.0.1:1", "a")

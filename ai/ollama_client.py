@@ -26,6 +26,9 @@ class OllamaClient:
         self.debug = debug
         self.logger = get_logger("Ollama")
         self.session = requests.Session()
+        # Ollama runs on this computer, so never go through a proxy. Windows can
+        # skip its proxy for "localhost" and still use it for 127.0.0.1.
+        self.session.trust_env = False
 
     # -----------------------------------------
 

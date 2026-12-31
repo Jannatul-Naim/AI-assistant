@@ -6,17 +6,26 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import webbrowser
+from collections import deque
 from pathlib import Path
 from urllib.parse import urlparse
 
 from ai.tools import ToolError
 from config import DATA_DIR
+from utils.logger import get_logger
 
 
 SEARCH_SECONDS = 8
 COMMAND_SECONDS = 60
+APP_LIST_SECONDS = 15
+
+# Folders full of files that belong to programs, not to the user.
+SKIP_FOLDERS = ("node_modules", "AppData")
+
+logger = get_logger("Computer")
 
 
 def _best_match(name, options):
@@ -59,7 +68,7 @@ def _linux_apps():
     return apps
 
 
-def _windows_apps():
+def _windows_shortcuts():
 
     apps = {}
 
@@ -71,17 +80,63 @@ def _windows_apps():
     return apps
 
 
+def _windows_start_apps():
+    """All apps in the Start Menu. Microsoft Store apps have no shortcut file."""
+
+    script = (
+        "[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
+        "Get-StartApps | ForEach-Object { ($_.Name, $_.AppID) -join [char]9 }"
+    )
+
+    try:
+        result = subprocess.run(
+            [
+                "powershell", "-NoProfile", "-NonInteractive",
+                "-ExecutionPolicy", "RemoteSigned", "-Command", script
+            ],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=APP_LIST_SECONDS,
+            creationflags=subprocess.CREATE_NO_WINDOW
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        logger.warning("Could not list the Start Menu apps: %s", error)
+        return {}
+
+    apps = {}
+
+    for line in result.stdout.decode("utf-8-sig", "replace").splitlines():
+        name, tab, app_id = line.partition("\t")
+        if tab:
+            apps.setdefault(name, f"shell:AppsFolder\\{app_id}")
+
+    if not apps:
+        reason = result.stderr.decode(errors="replace").strip()
+        logger.warning("Windows listed no Start Menu apps: %s", reason[:300])
+
+    return apps
+
+
 def open_app(name):
 
     if sys.platform == "win32":
 
-        shortcut = _best_match(name, _windows_apps())
-        target = shortcut or shutil.which(name)
+        apps = _windows_shortcuts()
+
+        if name.casefold().strip() not in map(str.casefold, apps):
+            # Slower, so only when no shortcut has exactly this name.
+            apps = _windows_start_apps() | apps
+
+        target = _best_match(name, apps) or shutil.which(name)
 
         if target is None:
             raise ToolError(f"I cannot find an app called {name}.")
 
-        os.startfile(target)
+        if str(target).startswith("shell:"):
+            subprocess.Popen(["explorer.exe", target])
+        else:
+            os.startfile(target)
+
         return f"Opened {name}."
 
     if sys.platform == "darwin":
@@ -146,11 +201,26 @@ def find_files(name, folder=None):
     deadline = time.monotonic() + SEARCH_SECONDS
     found = []
 
-    for path, folders, files in os.walk(root):
+    # Nearest folders first, so that one huge folder cannot use up the time
+    # before the search has looked into the others.
+    waiting = deque([root])
 
-        folders[:] = [f for f in folders if not f.startswith(".") and f != "node_modules"]
+    while waiting:
 
-        found += [os.path.join(path, f) for f in files + folders if wanted in f.casefold()]
+        try:
+            entries = list(os.scandir(waiting.popleft()))
+        except OSError:
+            continue        # not allowed to look into this folder
+
+        for entry in entries:
+
+            if entry.is_dir(follow_symlinks=False):
+                if entry.name.startswith(".") or entry.name in SKIP_FOLDERS:
+                    continue
+                waiting.append(entry.path)
+
+            if wanted in entry.name.casefold():
+                found.append(entry.path)
 
         if len(found) >= 20 or time.monotonic() > deadline:
             return "\n".join(found[:20] + ["(stopped early, there may be more)"])
@@ -178,18 +248,56 @@ def read_file(path):
     return data.decode("utf-8", "replace") or "(empty file)"
 
 
-def run_command(command):
+def _run_on_windows(command):
+    """
+    Like subprocess.run(). That one can hang on Windows: when the time is up it
+    stops only the shell, and then waits for the programs the shell has started.
+    """
 
-    try:
-        result = subprocess.run(
+    # Not a pipe, because a program that stays open would keep the pipe open.
+    with tempfile.TemporaryFile() as output:
+
+        process = subprocess.Popen(
             command,
             shell=True,
             cwd=Path.home(),
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            timeout=COMMAND_SECONDS
+            stdout=output,
+            stderr=subprocess.STDOUT
         )
+
+        try:
+            process.wait(COMMAND_SECONDS)
+        except subprocess.TimeoutExpired:
+            # /T also stops the programs that the command has started.
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(process.pid)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=10
+            )
+            raise
+
+        output.seek(0)
+
+        return subprocess.CompletedProcess(command, process.returncode, output.read())
+
+
+def run_command(command):
+
+    try:
+        if sys.platform == "win32":
+            result = _run_on_windows(command)
+        else:
+            result = subprocess.run(
+                command,
+                shell=True,
+                cwd=Path.home(),
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                timeout=COMMAND_SECONDS
+            )
     except subprocess.TimeoutExpired as error:
         raise ToolError(f"The command was stopped after {COMMAND_SECONDS} seconds.") from error
 

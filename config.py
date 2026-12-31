@@ -35,7 +35,9 @@ OWNER_NAME = _env("OWNER_NAME", "the owner")
 # Ollama
 # -------------------------------
 
-OLLAMA_HOST = "http://localhost:11434"
+# Not "localhost": Windows then tries an IPv6 address first, where Ollama does
+# not listen, and that can cost seconds for every new connection.
+OLLAMA_HOST = "http://127.0.0.1:11434"
 
 # The model must support tools, otherwise the assistant can only chat.
 DEFAULT_MODEL = _env("OLLAMA_MODEL", "qwen2.5:7b")
