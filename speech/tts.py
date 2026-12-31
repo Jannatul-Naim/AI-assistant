@@ -4,6 +4,7 @@ Text-to-Speech Module
 
 import asyncio
 import os
+import re
 import tempfile
 import threading
 
@@ -11,6 +12,15 @@ import edge_tts
 import pygame
 
 from utils.logger import get_logger
+
+
+def speakable(text):
+    """Remove what should be seen but not heard: links and formatting."""
+
+    text = re.sub(r"\[([^\]]+)\]\([^)\s]+\)", r"\1", text)
+    text = re.sub(r"https?://\S+", "", text)
+
+    return re.sub(r"[*#`]+", "", text).strip()
 
 
 class SpeechEngine:
@@ -46,10 +56,10 @@ class SpeechEngine:
 
     def speak(self, text):
 
-        if not self.available or not text or not text.strip():
-            return
+        text = speakable(text or "")
 
-        self._replace(text.strip())
+        if self.available and text:
+            self._replace(text)
 
     # -----------------------------------------
 

@@ -6,7 +6,7 @@ import pytest
 pytest.importorskip("pygame")
 
 from speech import tts as tts_module
-from speech.tts import SpeechEngine
+from speech.tts import SpeechEngine, speakable
 
 
 class FakeMusic:
@@ -83,6 +83,12 @@ def test_stop_while_preparing(engine):
 
     assert engine.music.log == []
     assert not engine.is_speaking
+
+
+def test_links_are_not_read_aloud():
+    assert speakable("**Yes**, at [Star Tech](https://a.example/x) https://b.example") == (
+        "Yes, at Star Tech"
+    )
 
 
 def test_no_speakers(monkeypatch):

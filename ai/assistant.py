@@ -81,12 +81,11 @@ class AIAssistant:
         now = datetime.datetime.now().strftime("%A %d %B %Y, %H:%M")
 
         messages = [
-            {
-                "role": "system",
-                "content": f"{self.system_prompt}\nIt is now {now}."
-            },
+            {"role": "system", "content": self.system_prompt},
             *self.memory.get_recent(),
-            {"role": "user", "content": user_message},
+            # The time is here and not in the system prompt, because a changed
+            # system prompt makes the model read all its instructions again.
+            {"role": "user", "content": f"[It is now {now}]\n{user_message}"},
         ]
 
         session = ToolSession(self.tools, approve)
