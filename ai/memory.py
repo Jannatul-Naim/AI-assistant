@@ -49,9 +49,6 @@ class MemoryManager:
 
     def log(self, message):
 
-        if self.debug:
-            print(f"[MEMORY] {message}")
-
         self.logger.info(message)
 
     # -----------------------------------------

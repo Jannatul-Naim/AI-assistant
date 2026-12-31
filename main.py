@@ -6,47 +6,31 @@ Main Entry Point
 import sys
 import traceback
 
-from config import (
-    DEBUG,
-    MEMORY_FILE,
-    MAX_MEMORY_MESSAGES,
-    OLLAMA_HOST,
-    DEFAULT_MODEL,
-    OLLAMA_TIMEOUT,
-    STT_LANGUAGE,
-    TTS_VOICE,
-    TTS_RATE
-)
+import config
 
 from utils.logger import (
     setup_logger,
     get_logger
 )
 
-from ai.memory import (
-    MemoryManager
-)
+from ai.assistant import AIAssistant
+from ai.memory import MemoryManager
+from ai.ollama_client import OllamaClient
+from ai.toolset import build_tools
 
-from ai.ollama_client import (
-    OllamaClient
-)
+from services.busy import BusyMode
+from services.contacts import ContactBook
+from services.email_client import EmailClient
+from services.reminders import Reminders
+from services.webpage import WebSearch
+from services.whatsapp import WhatsApp
 
-from ai.assistant import (
-    AIAssistant
-)
-
-from speech.stt import (
-    SpeechRecognizer
-)
-
-from speech.tts import (
-    SpeechEngine
-)
+from speech.stt import SpeechRecognizer
+from speech.tts import SpeechEngine
+from speech.wake import WakeWord
 
 
-setup_logger(
-    DEBUG
-)
+setup_logger()
 
 logger = get_logger(
     "Main"
@@ -122,78 +106,88 @@ def main():
 
     splash()
 
-    logger.info(
-        "Starting AI Assistant"
+    logger.info("Starting AI Assistant")
+
+    # ----------------- Services -----------------
+
+    contacts = ContactBook(config.CONTACTS_FILE, config.DEFAULT_COUNTRY_CODE)
+
+    email = EmailClient(
+        address=config.EMAIL_ADDRESS,
+        password=config.EMAIL_PASSWORD,
+        imap_host=config.IMAP_HOST,
+        smtp_host=config.SMTP_HOST,
+        smtp_port=config.SMTP_PORT
     )
 
-    # -----------------------------
-    # Memory
-    # -----------------------------
+    busy = BusyMode(config.OWNER_NAME)
+
+    whatsapp = WhatsApp(
+        session_file=config.WHATSAPP_SESSION,
+        contacts=contacts,
+        busy=busy,
+        country_code=config.DEFAULT_COUNTRY_CODE
+    )
+
+    # The GUI connects itself to on_due, on_wake and on_error.
+    reminders = Reminders(config.REMINDERS_FILE, on_due=print)
+
+    wake = WakeWord(
+        model_dir=config.WAKE_MODEL_DIR,
+        threshold=config.WAKE_THRESHOLD,
+        on_wake=print,
+        on_error=print
+    )
+
+    # ----------------- AI -----------------
 
     memory = MemoryManager(
-        file_path=MEMORY_FILE,
-        max_messages=MAX_MEMORY_MESSAGES,
-        debug=DEBUG
+        file_path=config.MEMORY_FILE,
+        max_messages=config.MAX_MEMORY_MESSAGES,
+        debug=config.DEBUG
     )
-
-    # -----------------------------
-    # Ollama
-    # -----------------------------
 
     ollama = OllamaClient(
-        host=OLLAMA_HOST,
-        model=DEFAULT_MODEL,
-        timeout=OLLAMA_TIMEOUT,
-        debug=DEBUG
+        host=config.OLLAMA_HOST,
+        model=config.DEFAULT_MODEL,
+        timeout=config.OLLAMA_TIMEOUT,
+        context=config.OLLAMA_CONTEXT,
+        debug=config.DEBUG
     )
-
-    # -----------------------------
-    # AI Core
-    # -----------------------------
 
     assistant = AIAssistant(
         ollama_client=ollama,
         memory_manager=memory,
-        debug=DEBUG
+        tools=build_tools(email, whatsapp, contacts, busy, reminders, WebSearch()),
+        debug=config.DEBUG
     )
 
-    # -----------------------------
-    # Speech Recognition
-    # -----------------------------
+    # ----------------- Speech -----------------
 
-    stt = SpeechRecognizer(
-        language=STT_LANGUAGE,
-        debug=DEBUG
-    )
-
-    # -----------------------------
-    # Speech Output
-    # -----------------------------
+    stt = SpeechRecognizer(language=config.STT_LANGUAGE, debug=config.DEBUG)
 
     tts = SpeechEngine(
-        voice=TTS_VOICE,
-        rate=TTS_RATE,
-        debug=DEBUG
+        voice=config.TTS_VOICE,
+        rate=config.TTS_RATE,
+        debug=config.DEBUG
     )
 
-    # -----------------------------
-    # GUI
-    # -----------------------------
+    # ----------------- GUI -----------------
 
-    from ui.app import (
-        AssistantGUI
-    )
+    from ui.app import AssistantGUI
 
     app = AssistantGUI(
         assistant=assistant,
         stt=stt,
         tts=tts,
-        debug=DEBUG
+        wake=wake,
+        whatsapp=whatsapp,
+        busy=busy,
+        reminders=reminders,
+        debug=config.DEBUG
     )
 
-    logger.info(
-        "Launching GUI"
-    )
+    logger.info("Launching GUI")
 
     app.run()
 

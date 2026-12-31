@@ -35,9 +35,6 @@ class SpeechRecognizer:
 
     def log(self, message):
 
-        if self.debug:
-            print(f"[STT] {message}")
-
         self.logger.info(message)
 
     # -----------------------------------------
@@ -61,7 +58,7 @@ class SpeechRecognizer:
             text = text.strip()
 
             self.log(
-                f"Recognized: {text}"
+                "Speech recognized."
             )
 
             return text
@@ -101,7 +98,7 @@ class SpeechRecognizer:
 
                 self.recognizer.adjust_for_ambient_noise(
                     source,
-                    duration=1
+                    duration=0.3
                 )
 
                 self.log(

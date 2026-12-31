@@ -1,47 +1,72 @@
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
 import pytest
 
-from ai.ollama_client import (
-    OllamaClient
-)
+from ai.ollama_client import OllamaClient, OllamaError, ToolsNotSupported
 
 
-def test_ollama_connection():
+@pytest.fixture
+def server():
+    """A local server that answers like Ollama."""
 
-    client = OllamaClient(
-        host="http://localhost:11434",
-        model="llama3:8b"
-    )
+    class Handler(BaseHTTPRequestHandler):
 
-    if not client.check_connection():
+        def do_POST(self):
+            size = int(self.headers["Content-Length"])
+            http.request = json.loads(self.rfile.read(size))
+            self.answer(*http.reply)
 
-        pytest.skip(
-            "Ollama is not running."
-        )
+        def do_GET(self):
+            self.answer(200, {"models": [{"name": "a"}, {"name": "b"}]})
 
-    assert (
-        client.check_connection()
-        is True
-    )
+        def answer(self, status, body):
+            data = json.dumps(body).encode()
+            self.send_response(status)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *args):
+            pass
+
+    http = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=http.serve_forever, args=(0.05,), daemon=True).start()
+    yield http
+    http.shutdown()
 
 
-def test_ollama_models():
+def client(server):
+    return OllamaClient(f"http://127.0.0.1:{server.server_port}", "a", timeout=5)
 
-    client = OllamaClient(
-        host="http://localhost:11434",
-        model="llama3:8b"
-    )
 
-    if not client.check_connection():
+def test_chat_and_models(server):
 
-        pytest.skip(
-            "Ollama is not running."
-        )
+    server.reply = (200, {"message": {"role": "assistant", "content": "Hi"}})
 
-    models = (
-        client.list_models()
-    )
+    assert client(server).chat([], tools=[{"x": 1}])["content"] == "Hi"
+    assert server.request["tools"] == [{"x": 1}]
+    assert client(server).list_models() == ["a", "b"]
 
-    assert isinstance(
-        models,
-        list
-    )
+
+def test_errors(server):
+
+    server.reply = (400, {"error": "llama3 does not support tools"})
+    with pytest.raises(ToolsNotSupported):
+        client(server).chat([])
+
+    server.reply = (404, {"error": "model not found"})
+    with pytest.raises(OllamaError, match="ollama pull"):
+        client(server).chat([])
+
+
+def test_not_running():
+
+    offline = OllamaClient("http://127.0.0.1:1", "a")
+
+    assert offline.check_connection() is False
+    assert offline.list_models() == []
+
+    with pytest.raises(OllamaError, match="cannot connect"):
+        offline.chat([])

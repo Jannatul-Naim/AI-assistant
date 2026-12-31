@@ -1,282 +1,125 @@
-# AI Assistant
+# Jarvis – AI Desktop Assistant
 
-A modular Python-based desktop AI assistant with a GUI, Ollama integration, conversation memory, speech recognition, and text-to-speech.
+A desktop assistant you can talk to. Say **"Hey Jarvis"** and it answers, searches
+the web, sends mail, handles WhatsApp and controls your computer. The AI model runs
+on your own computer with [Ollama](https://ollama.com).
 
-## Features
+## What you can say
 
-* 🤖 AI conversation using Ollama
-* 🧠 Persistent conversation memory
-* 🎤 Speech-to-text
-* 🔊 Text-to-speech
-* 🖥️ Desktop GUI
-* 🔄 Ollama model selection
-* 🗑️ Clear conversation history
-* 📝 Logging
-* 🧪 Automated tests
-* 🧵 Background processing
+| Say | What happens |
+|---|---|
+| "Is the RTX 5070 available in Dhaka?" | Searches the web and tells you the answer |
+| "Send a mail to Rahim that I will be late" | Writes it, shows it, sends it after your yes |
+| "Any new mail?" / "Check my WhatsApp" | Reads you what is new |
+| "Tell Ammu on WhatsApp I am on my way" | Sends it after your yes |
+| "I am busy, in a meeting until 5" | Answers WhatsApp for you and stays quiet |
+| "I am free again" | Tells you who wrote |
+| "Remind me in 20 minutes to call Karim" | Reminds you, even after a restart |
+| "Open Facebook" / "Open Firefox" | Opens it |
+| "Save Rahim's email, it is ..." | Remembers it for next time |
 
-## Project Structure
+## Setup
 
-```text
-AI-assistant/
-├── main.py
-├── config.py
-├── requirements.txt
-├── pytest.ini
-├── README.md
-│
-├── ai/
-│   ├── assistant.py
-│   ├── memory.py
-│   └── ollama_client.py
-│
-├── speech/
-│   ├── stt.py
-│   └── tts.py
-│
-├── ui/
-│   └── app.py
-│
-├── utils/
-│   └── logger.py
-│
-├── test/
-│   ├── test_memory.py
-│   ├── test_ollama.py
-│   ├── test_assistant.py
-│   └── test_stt.py
-│
-├── logs/
-│   └── assistant.log
-│
-└── memory/
-    └── history.json
-```
+You need Python 3.12 with Tkinter, and Ollama. Use a computer with a microphone.
 
-## Requirements
-
-* Linux / Ubuntu /Windows
-* Python 3.12
-* Conda / Miniconda
-* Ollama
-* Tkinter
-* PortAudio
-
-### Python Packages
-
-```text
-requests
-SpeechRecognition
-PyAudio
-edge-tts
-pygame
-customtkinter
-pytest>=8,<9
-```
-
-## Installation
-
-### 1. Clone the repository
+**1. Get the code and create an environment**
 
 ```bash
 git clone https://github.com/Jannatul-Naim/AI-assistant
 cd AI-assistant
-```
-
-### 2. Create the Conda environment
-
-```bash
 conda create -n ai python=3.12
 conda activate ai
 ```
 
-### 3. Install dependencies
+**2. On Ubuntu only, install the system packages**
+
+```bash
+sudo apt install portaudio19-dev python3-tk libmagic1
+```
+
+**3. Install the Python packages** (both commands)
 
 ```bash
 python -m pip install -r requirements.txt
 ```
 
-If PyAudio fails on Ubuntu:
+```bash
+python -m pip install --no-deps openwakeword==0.6.0
+```
+
+**4. Get an AI model that can use tools**
 
 ```bash
-sudo apt update
-sudo apt install portaudio19-dev python3-pyaudio
-python -m pip install pyaudio
+ollama pull qwen2.5:7b
 ```
 
-## Ollama Setup
+`llama3:8b` can only chat. It cannot send, search or open anything.
 
-Check Ollama:
+**5. Add your settings**
+
+Copy `.env.example` to `.env` and fill it in. For Gmail, turn on 2-step verification
+and create an [app password](https://myaccount.google.com/apppasswords); your normal
+password does not work. Never share `.env` or commit it.
+
+**6. Start it**
 
 ```bash
-ollama --version
-```
-
-Check installed models:
-
-```bash
-ollama list
-```
-
-The default model is:
-
-```text
-llama3:8b
-```
-
-Install it if necessary:
-
-```bash
-ollama pull llama3:8b
-```
-
-Start Ollama:
-
-```bash
-ollama serve
-```
-
-## Configuration
-
-Main settings are stored in `config.py`.
-
-```python
-OLLAMA_HOST = "http://localhost:11434"
-DEFAULT_MODEL = "llama3:8b"
-OLLAMA_TIMEOUT = 120
-
-MAX_MEMORY_MESSAGES = 20
-
-STT_TIMEOUT = 5
-STT_PHRASE_TIME_LIMIT = 15
-STT_LANGUAGE = "en-US"
-
-TTS_VOICE = "en-US-GuyNeural"
-TTS_RATE = "+0%"
-```
-
-## Run
-
-Activate the environment:
-
-```bash
-conda activate ai
-```
-
-Start Ollama:
-
-```bash
-ollama serve
-```
-
-In another terminal, run:
-
-```bash
-cd AI-assistant
 python main.py
 ```
 
-The desktop GUI should open.
+**7. Link WhatsApp**
 
-## Testing
+Press **WhatsApp** and scan the code with your phone: Settings > Linked devices >
+Link a device.
 
-Run all tests:
+## Please know
+
+* **WhatsApp:** there is no official way for apps to use a personal account. This uses
+  the unofficial `neonize` library, and WhatsApp can restrict or ban accounts for that.
+  Consider trying it with a second number first. It sees only messages that arrive
+  while the app is linked, not your old chats.
+* **Facebook:** Jarvis can open it, but cannot read or answer Messenger. Facebook offers
+  that only for Pages.
+* **It must be running:** when the computer is off or asleep, nobody gets a reply.
+* **What leaves your computer:** what you say after "Hey Jarvis" goes to Google to become
+  text. What Jarvis says out loud goes to Microsoft to become speech, including mail it
+  reads to you. Searches go to search engines. The AI model and the listening for
+  "Hey Jarvis" stay on your computer.
+
+## Safety
+
+* Sending mail or WhatsApp messages always needs your yes, spoken or clicked. You see
+  the real address and the full text first.
+* Commands on your computer always need a click.
+* After Jarvis has read a mail, message, file or web page, everything else that acts
+  needs your yes too, because such text can try to trick an AI.
+* Busy mode sends one fixed text per person, never to groups. Someone who answers with
+  URGENT is announced to you. If you write to a person yourself, Jarvis stays out of it.
+
+## Project structure
+
+```text
+main.py               Starts everything
+config.py             Settings (personal ones come from .env)
+ai/assistant.py       The conversation loop
+ai/tools.py           How tools run, and when approval is needed
+ai/toolset.py         The list of things Jarvis can do. Add new ones here
+ai/ollama_client.py   Connection to the AI model
+ai/memory.py          Conversation memory
+services/             Email, WhatsApp, busy mode, web, contacts, reminders, computer
+speech/               Wake word, speech to text, text to speech
+ui/app.py             The window
+test/                 Tests
+```
+
+`data/`, `memory/`, `logs/` and `.env` are private and are not committed to git.
+
+## Tests
 
 ```bash
-python -m pytest -v
+python -m pytest
 ```
-
-The test suite covers:
-
-* Memory management
-* Assistant responses
-* Ollama integration
-* Speech recognition
-
-Ollama integration tests may be skipped when Ollama is unavailable.
-
-## Memory
-
-Conversation history is stored in:
-
-```text
-memory/history.json
-```
-
-The memory system supports:
-
-* Saving messages
-* Loading history
-* Message limits
-* Clearing history
-* Thread-safe access
-
-## Logging
-
-Application logs are stored in:
-
-```text
-logs/assistant.log
-```
-
-Logging is configured in:
-
-```text
-utils/logger.py
-```
-
-## Modules
-
-### `ai/`
-
-Core AI functionality.
-
-* `assistant.py` — Main assistant controller
-* `memory.py` — Conversation memory
-* `ollama_client.py` — Ollama API client
-
-### `speech/`
-
-Voice input and output.
-
-* `stt.py` — Speech-to-text
-* `tts.py` — Text-to-speech
-
-### `ui/`
-
-Desktop interface.
-
-* `app.py` — GUI, chat, model selection, voice input, and controls
-
-### `utils/`
-
-Utility functions.
-
-* `logger.py` — Application logging
-
-## Future Development
-
-Planned possibilities include:
-
-* Long-term memory
-* RAG
-* Web search
-* Tool calling
-* System control
-* Vision
-* Wake word detection
-* Voice activity detection
-* Multi-language support
-* Plugin system
-* Task automation
-* Robotics integration
-
-## License
-
-This project is intended for personal and educational development.
 
 ## Author
 
-**"Naim"**<-chatGPT
-
-AI / Machine Learning / Computer Science Project
+Naim. AI / Machine Learning / Computer Science project, for personal and educational use.

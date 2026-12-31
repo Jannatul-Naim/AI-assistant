@@ -1,17 +1,16 @@
 import logging
 
-from config import LOG_DIR
+from config import DEBUG, LOG_DIR
 
 
 LOG_FILE = LOG_DIR / "assistant.log"
 
 
-def setup_logger(debug=False):
+def setup_logger():
 
-    level = logging.DEBUG if debug else logging.INFO
-
+    # Libraries only log warnings: their debug output can contain private data.
     logging.basicConfig(
-        level=level,
+        level=logging.WARNING,
         format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
         handlers=[
             logging.FileHandler(
@@ -25,4 +24,7 @@ def setup_logger(debug=False):
 
 def get_logger(name):
 
-    return logging.getLogger(name)
+    logger = logging.getLogger(name)
+    logger.setLevel(logging.DEBUG if DEBUG else logging.INFO)
+
+    return logger

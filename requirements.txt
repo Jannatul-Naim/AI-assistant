@@ -1,7 +1,18 @@
 requests
+python-dotenv
 SpeechRecognition
 PyAudio
 edge-tts
 pygame
-customtkinter
-pytest
+ddgs
+neonize==0.15.0
+
+# "Hey Jarvis". openwakeword itself is installed separately (see README),
+# because pip cannot install one of its unused dependencies on Python 3.12.
+onnxruntime
+numpy
+scipy
+scikit-learn
+tqdm
+
+pytest>=8,<9

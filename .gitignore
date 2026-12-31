@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+
+# Private: passwords, conversations, WhatsApp login, contacts
+.env
+logs/
+memory/
+data/

@@ -2,117 +2,153 @@
 AI Assistant Core
 """
 
-from ai.memory import MemoryManager
-from ai.ollama_client import OllamaClient
+import datetime
+import json
+import threading
+
+from ai.ollama_client import OllamaError, ToolsNotSupported
+from ai.tools import ToolSession
 
 from config import SYSTEM_PROMPT
 
 from utils.logger import get_logger
 
 
+# Stops a confused model from calling tools forever.
+MAX_STEPS = 8
+
+
+def _deny(action):
+    return False
+
+
+def _ignore(text):
+    pass
+
+
 class AIAssistant:
 
     def __init__(
         self,
-        ollama_client: OllamaClient,
-        memory_manager: MemoryManager,
+        ollama_client,
+        memory_manager,
+        tools=(),
         system_prompt=SYSTEM_PROMPT,
         debug=False
     ):
 
         self.ollama = ollama_client
-
         self.memory = memory_manager
-
+        self.tools = list(tools)
         self.system_prompt = system_prompt
-
         self.debug = debug
-
-        self.logger = get_logger(
-            "Assistant"
-        )
+        self.lock = threading.Lock()
+        self.logger = get_logger("Assistant")
 
     # -----------------------------------------
 
-    def log(self, message):
+    def ask(self, user_message, model=None, approve=_deny, notify=_ignore):
+        """
+        Answer a message, using tools when needed.
 
-        if self.debug:
-            print(
-                f"[ASSISTANT] {message}"
-            )
+        approve(action) must return True before a guarded action is done.
+        notify(text) receives short notes for the user about the setup.
+        Raises OllamaError when the AI cannot answer.
+        """
 
-        self.logger.info(message)
+        if not isinstance(user_message, str):
+            raise TypeError("User message must be a string.")
 
-    # -----------------------------------------
-
-    def ask(
-        self,
-        user_message,
-        model=None
-    ):
-
-        if not isinstance(
-            user_message,
-            str
-        ):
-
-            raise TypeError(
-                "User message must be a string."
-            )
-
-        user_message = (
-            user_message.strip()
-        )
+        user_message = user_message.strip()
 
         if not user_message:
-
             return ""
 
-        self.log(
-            f"User: {user_message}"
-        )
+        with self.lock:
 
-        # Save user message
+            response = self._run(user_message, model, approve, notify)
 
-        self.memory.add(
-            "user",
-            user_message
-        )
+            # Saved only after success, so failures never become "memories".
+            self.memory.add("user", user_message)
+            self.memory.add("assistant", response)
 
-        # Build conversation
+        return response
+
+    # -----------------------------------------
+
+    def _run(self, user_message, model, approve, notify):
+
+        now = datetime.datetime.now().strftime("%A %d %B %Y, %H:%M")
 
         messages = [
             {
                 "role": "system",
-                "content": self.system_prompt
-            }
+                "content": f"{self.system_prompt}\nIt is now {now}."
+            },
+            *self.memory.get_recent(),
+            {"role": "user", "content": user_message},
         ]
 
-        messages.extend(
-            self.memory.get_recent()
-        )
+        session = ToolSession(self.tools, approve)
+        schemas = [tool.schema() for tool in self.tools]
 
-        # Ask Ollama
+        for _ in range(MAX_STEPS):
 
-        response = self.ollama.chat(
-            messages=messages,
-            model=model
-        )
+            try:
+                reply = self.ollama.chat(messages, model=model, tools=schemas)
 
-        # Save response
+            except ToolsNotSupported as error:
+                notify(str(error))
+                schemas = []
+                messages[0]["content"] += (
+                    "\nYou have no tools right now, so you cannot send, search, "
+                    "open or check anything. Say so if asked."
+                )
+                reply = self.ollama.chat(messages, model=model)
 
-        if response:
+            except OllamaError as error:
+                if not session.done:
+                    raise
+                # Something was already sent or changed. Say so, or the user
+                # would think it failed and do it a second time.
+                return f"This was done: {'; '.join(session.done)}. But then: {error}"
 
-            self.memory.add(
-                "assistant",
-                response
-            )
+            calls = reply.get("tool_calls") or []
 
-        self.log(
-            f"Assistant: {response}"
-        )
+            if not calls:
+                text = (reply.get("content") or "").strip()
+                return text or "Sorry, I have no answer to that."
 
-        return response
+            messages.append(reply)
+
+            for call in calls:
+
+                function = call.get("function", {})
+                name = function.get("name", "")
+
+                messages.append({
+                    "role": "tool",
+                    "tool_name": name,
+                    "content": session.call(
+                        name,
+                        self._arguments(function.get("arguments"))
+                    ),
+                })
+
+        return "I tried several steps but could not finish that. Please try rephrasing it."
+
+    # -----------------------------------------
+
+    @staticmethod
+    def _arguments(arguments):
+
+        if isinstance(arguments, str):
+            try:
+                return json.loads(arguments)
+            except ValueError:
+                return None
+
+        return arguments or {}
 
     # -----------------------------------------
 
@@ -120,9 +156,7 @@ class AIAssistant:
 
         self.memory.clear()
 
-        return (
-            "Conversation memory cleared."
-        )
+        return "Conversation memory cleared."
 
     # -----------------------------------------
 
@@ -134,6 +168,4 @@ class AIAssistant:
 
     def check_ai_connection(self):
 
-        return (
-            self.ollama.check_connection()
-        )
+        return self.ollama.check_connection()
